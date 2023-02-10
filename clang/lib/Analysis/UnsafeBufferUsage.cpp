@@ -424,16 +424,16 @@ public:
 
 class PointerDereferenceGadget: public FixableGadget {
   static constexpr const char *const BaseDeclRefExprTag = "BaseDRE";
+  static constexpr const char *const OperatorTag = "op";
 
   const DeclRefExpr *BaseDeclRefExpr = nullptr;
   const UnaryOperator *Op;
-  const MatchFinder::MatchResult* result;
 
 public:
   PointerDereferenceGadget(const MatchFinder::MatchResult &Result)
     : FixableGadget(Kind::PointerDereference),
       BaseDeclRefExpr(Result.Nodes.getNodeAs<DeclRefExpr>(BaseDeclRefExprTag)),
-      Op(Result.Nodes.getNodeAs<UnaryOperator>("op")) {result = &Result;}
+      Op(Result.Nodes.getNodeAs<UnaryOperator>(OperatorTag)) {}
 
   static bool classof(const Gadget *G) {
     return G->getKind() == Kind::PointerDereference;
@@ -441,14 +441,12 @@ public:
 
   static Matcher matcher() {
     auto Target =
-         unaryOperator(
-           hasOperatorName("*"),
+           unaryOperator(
+             hasOperatorName("*"),
              has(
-               expr(
-                 ignoringParenImpCasts(declRefExpr().bind(BaseDeclRefExprTag))
-               )
+               expr(ignoringParenImpCasts(declRefExpr().bind(BaseDeclRefExprTag)))
              )
-           ).bind("op");
+           ).bind(OperatorTag);
 
     return expr(isInUnspecifiedLvalueContext(Target));
   }
@@ -800,12 +798,13 @@ PointerDereferenceGadget::getFixits(const Strategy &S) const {
           CharSourceRange derefRange = clang::CharSourceRange::getCharRange(Op->getBeginLoc(), Op->getBeginLoc().getLocWithOffset(1));
           // Inserts the [0]
           std::optional<SourceLocation> endOfOperand = getEndCharLoc(DRE, SM, Ctx.getLangOpts());
-
-          return FixItList{{
-            FixItHint::CreateRemoval(derefRange),
-            FixItHint::CreateInsertion(endOfOperand.value().getLocWithOffset(1), "[0]")
-          }};
-         }
+          if(endOfOperand) {
+            return FixItList{{
+              FixItHint::CreateRemoval(derefRange),
+              FixItHint::CreateInsertion(endOfOperand.value().getLocWithOffset(1), "[0]")
+            }};
+          }
+        }
       }
     llvm_unreachable("unsupported strategies for FixableGadgets");
     return std::nullopt;
